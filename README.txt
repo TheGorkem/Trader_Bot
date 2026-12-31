@@ -6,6 +6,7 @@ KOMUTLAR
 /analyze [coin] yazıldığında girilen coin için, coin yazılmazsa belirlenmiş coinler için analiz sonucunu atar (AL/SAT/BEKLE).
 /price [coin] yazıldığında girilen coinin, coin yazılmazsa belirlenmiş coinlerin anlık fiyatını gösterir.
 /deneme yazıldığında parasız denemenin güncel sinyallerini ve sanal portföyün sonucunu gösterir. Aynı rapor her gün 03:10'da (Türkiye) kendiliğinden gelir.
+/haber yazıldığında kripto haberlerinin son 3 gündeki tonunu ve son başlıkları (İngilizce) gösterir. Saatte bir yenilenir, sinyalleri etkilemez.
 /startt yazıldığında belirlenmiş aralıklarla otomatik fiyat güncellemelerini başlatır. Bot yeniden başlarsa tekrar yazmak gerekir.
 /stop yazıldığında otomatik fiyat güncellemelerini durdurur.
 
@@ -41,3 +42,4 @@ pip install -r requirements-dev.txt && pytest
 STRATEJİ SINAMA
 python compare_strategies.py stratejileri 2021'den bu yana gerçek Binance fiyatlarıyla, komisyon dahil karşılaştırır.
 python compare_portfolios.py 18 coinle günlük portföy stratejilerini 2018'den bu yana sınar.
+python compare_news.py haber tonunun stratejiye katkısını sınar. 2018-2026 sonucunda haber kuralları stratejiyi kötüleştirdi, bu yüzden sinyallere katılmadı.

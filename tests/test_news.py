@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from market_data import MarketDataError
-from news import Headline, fetch_headlines, fetch_tone, news_score
+from news import Headline, fetch_headlines, fetch_tone, news_score, news_text
 
 
 def tone(values):
@@ -78,3 +78,18 @@ async def test_a_dropped_connection_is_retried(monkeypatch):
 
     async with client(handler) as c:
         assert await fetch_headlines(c) == []
+
+
+def test_news_text_shows_tone_and_headlines():
+    text = news_text(-1.4, [Headline("Bitcoin falls", "https://a.test/1", "a.test")],
+                     pd.Timestamp("2027-01-05 21:30", tz="UTC"))
+    assert "olumsuz" in text
+    assert "Bitcoin falls (a.test)\nhttps://a.test/1" in text
+    assert "6 Ocak 00:30" in text  # Türkiye saati
+    assert "GDELT" in text
+
+
+@pytest.mark.parametrize("score,word", [
+    (1.2, "olumlu"), (0.3, "her zamanki gibi"), (float("nan"), "hesaplanamadı")])
+def test_news_text_describes_the_tone(score, word):
+    assert word in news_text(score, [], pd.Timestamp("2027-01-05", tz="UTC"))

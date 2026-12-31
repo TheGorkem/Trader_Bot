@@ -49,7 +49,7 @@ class Chat:
 
     def jobs(self):
         return [j for j in self.app.job_queue.jobs()
-                if not j.removed and j.name != cryptobot.PAPER_JOB]
+                if not j.removed and j.name not in (cryptobot.PAPER_JOB, cryptobot.NEWS_JOB)]
 
 
 def prices(request):
@@ -281,3 +281,53 @@ async def test_telegram_menu_lists_every_command():
 async def test_bot_still_starts_when_the_menu_cannot_be_updated():
     chat = Chat(prices)
     await chat.app.post_init(SimpleNamespace(bot=MenuBot(cryptobot.TelegramError("ağ yok"))))
+
+
+def news_job(chat):
+    return chat.app.job_queue.get_jobs_by_name(cryptobot.NEWS_JOB)[0]
+
+
+async def test_news_command_answers_from_the_last_refresh(monkeypatch):
+    async def report(http):
+        return "haberler"
+
+    monkeypatch.setattr(cryptobot, "news_report", report)
+    chat = Chat(prices)
+    await chat.send("haber")
+    assert "hazırlanıyor" in chat.sent[0]
+    await news_job(chat).callback(chat.context)
+    await chat.send("haber")
+    assert chat.sent[1] == "haberler"
+
+
+async def test_failed_refresh_keeps_the_last_news(monkeypatch):
+    answers = ["eski haberler", cryptobot.MarketDataError("yok")]
+
+    async def report(http):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(cryptobot, "news_report", report)
+    chat = Chat(prices)
+    await news_job(chat).callback(chat.context)
+    await news_job(chat).callback(chat.context)
+    await chat.send("haber")
+    assert chat.sent == ["eski haberler"]
+
+
+async def test_strangers_cannot_read_the_news():
+    chat = Chat(prices, user_id=99)
+    await chat.send("haber")
+    assert "iznin yok" in chat.sent[0]
+
+
+async def test_failed_news_refresh_is_retried_soon(monkeypatch):
+    async def report(http):
+        raise cryptobot.MarketDataError("yok")
+
+    monkeypatch.setattr(cryptobot, "news_report", report)
+    chat = Chat(prices)
+    await news_job(chat).callback(chat.context)
+    assert len(chat.app.job_queue.get_jobs_by_name(cryptobot.NEWS_JOB)) == 2
