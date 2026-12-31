@@ -29,14 +29,18 @@ PAPER_JOB = "paper"
 PAPER_TIME = datetime.time(0, 10, tzinfo=datetime.timezone.utc)  # günlük mum 00:00'da kapanır
 PAPER_RETRY_SECONDS = 1800
 TRENDS = {"up": "yukarı", "down": "aşağı", "flat": "yatay"}
+MENU = (
+    ("start", "karşılama mesajı ve komut listesi"),
+    ("analyze", "al / sat / bekle sinyali, örnek: /analyze btc"),
+    ("price", "anlık fiyat, örnek: /price btc"),
+    ("deneme", "parasız denemenin sinyalleri ve sonucu"),
+    ("startt", "otomatik fiyat güncellemelerini başlatır"),
+    ("stop", "otomatik güncellemeleri durdurur"),
+)
 HELP = (
     "Merhaba 👋 Ben Bosstify.\n\n"
-    "/analyze [coin] - al / sat / bekle sinyali\n"
-    "/price [coin] - anlık fiyat\n"
-    "/deneme - parasız denemenin sinyalleri ve sonucu\n"
-    "/startt - otomatik fiyat güncellemelerini başlatır\n"
-    "/stop - otomatik güncellemeleri durdurur\n\n"
-    "Coin yazmazsan belirlenmiş listeyi gönderirim. Örnek: /analyze btc"
+    + "\n".join(f"/{name} - {text}" for name, text in MENU[1:])
+    + "\n\nCoin yazmazsan belirlenmiş listeyi gönderirim."
 )
 
 
@@ -118,7 +122,14 @@ def build_app(settings, http):
     async def close_http(_app):
         await http.aclose()
 
-    app = ApplicationBuilder().token(settings.token).post_shutdown(close_http).build()
+    async def publish_menu(app):
+        try:
+            await app.bot.set_my_commands(MENU)
+        except TelegramError as error:
+            logger.warning("Telegram komut menüsü güncellenemedi: %s", error)
+
+    app = (ApplicationBuilder().token(settings.token)
+           .post_init(publish_menu).post_shutdown(close_http).build())
 
     def is_allowed(update):
         user = update.effective_user

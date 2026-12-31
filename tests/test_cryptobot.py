@@ -257,3 +257,27 @@ async def test_daily_paper_report_is_retried_when_data_is_missing():
     await chat.context.job.callback(chat.context)
     assert chat.sent == []
     assert len(paper_job(chat)) == 2
+
+
+class MenuBot:
+    def __init__(self, error=None):
+        self.menu, self.error = None, error
+
+    async def set_my_commands(self, commands):
+        if self.error:
+            raise self.error
+        self.menu = [name for name, _ in commands]
+
+
+async def test_telegram_menu_lists_every_command():
+    chat = Chat(prices)
+    bot = MenuBot()
+    await chat.app.post_init(SimpleNamespace(bot=bot))
+    handled = {c for h in chat.app.handlers[0] for c in h.commands}
+    assert set(bot.menu) == handled
+    assert "deneme" in bot.menu
+
+
+async def test_bot_still_starts_when_the_menu_cannot_be_updated():
+    chat = Chat(prices)
+    await chat.app.post_init(SimpleNamespace(bot=MenuBot(cryptobot.TelegramError("ağ yok"))))
