@@ -25,3 +25,4 @@ pip install -r requirements-dev.txt && pytest
 
 STRATEJİ SINAMA
 python compare_strategies.py stratejileri 2021'den bu yana gerçek Binance fiyatlarıyla, komisyon dahil karşılaştırır.
+python compare_portfolios.py 18 coinle günlük portföy stratejilerini 2018'den bu yana sınar.
