@@ -120,7 +120,7 @@ def clean(symbol):
 
 
 def load(symbols, source=clean):
-    data = pd.concat({s: source(s) for s in symbols}, axis=1).sort_index().dropna()  # ortak günler
+    data = pd.concat({s: source(s) for s in symbols}, axis=1, sort=True).dropna()  # ortak günler
     return data.xs("open", axis=1, level=1), data.xs("close", axis=1, level=1)
 
 
