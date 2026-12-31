@@ -34,6 +34,12 @@ STOCKS = ("MMM", "HWM", "AXP", "T", "BAC", "BA", "CAT", "CVX", "CSCO", "KO", "DD
           "VZ", "WMT", "DIS")
 SECTORS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
 
+# Veri düzeltmeleri. DD'nin 2017 öncesi geçmişi DuPont değil Dow Chemical'a ait; serviste eski
+# DuPont verisi olmadığı için olduğu gibi kaldı.
+CROSSES = {"EUR/USD": "EUR/JPY", "GBP/USD": "GBP/JPY"}
+EVENTS = {"MDLZ": ("2012-10-02",), "HPQ": ("2015-11-02",), "XLF": ("2016-09-19",),
+          "DD": ("2019-06-03", True)}
+
 # Varsayımlar, işlem yönü başına: forex yarım makas + kayma, hisse makas + kayma.
 FOREX_COST, STOCK_COST = 0.0001, 0.0005
 MARKUP = 0.01  # aracı kurumun gecelik taşımaya eklediği yıllık pay, varsayım
@@ -70,11 +76,51 @@ def fetch(symbols):
             time.sleep(8)  # dakikada en çok 8 istek
 
 
-def load(symbols):
-    frames = {s: pd.read_csv(DATA / f"{s.replace('/', '')}.csv", index_col="datetime",
-                             parse_dates=True)[["open", "close"]] for s in symbols}
-    data = pd.concat(frames, axis=1).sort_index()
-    data = data[data.index.dayofweek < 5].dropna()  # pazar akşamı mumları ve ortak olmayan günler
+def read(symbol):
+    frame = pd.read_csv(DATA / f"{symbol.replace('/', '')}.csv", index_col="datetime",
+                        parse_dates=True)[["open", "close"]]
+    return frame[frame.index.dayofweek < 5]  # pazar akşamı mumları
+
+
+def splice(old, new, market):
+    """Eski kodun geçmişini yeniye ekler; aradaki eksik günlerde piyasa kadar hareket varsayılır."""
+    drift = market["close"].asof(new.index[0]) / market["close"].asof(old.index[-1])
+    gap = market.loc[(market.index > old.index[-1]) & (market.index < new.index[0])]
+    filled = gap / market["close"].asof(old.index[-1]) * old["close"].iloc[-1]
+    scale = new["open"].iloc[0] / (old["close"].iloc[-1] * drift)
+    return pd.concat([pd.concat([old, filled]) * scale, new])
+
+
+def repair_event(frame, market, day, stale_open=False):
+    """Düzeltilmemiş bölünmede o günkü sahte sıçramayı piyasanın aynı günkü hareketiyle değiştirir.
+
+    stale_open: o günün açılışı da eski ölçekte kalmışsa açılış da birlikte ölçeklenir.
+    """
+    day, field = pd.Timestamp(day), "close" if stale_open else "open"
+    before = frame.index < day
+    market_move = market[field][day] / market["close"][market.index < day].iloc[-1]
+    factor = frame[field][day] / (frame["close"][before].iloc[-1] * market_move)
+    fixed = frame.copy()
+    fixed.loc[before] *= factor
+    if stale_open:
+        fixed.loc[day, "open"] *= factor
+    return fixed
+
+
+def clean(symbol):
+    """Stratejiler çalıştırılmadan önce bulunan veri hatalarını düzeltir."""
+    if symbol in CROSSES:  # bu iki paritenin kapanışları diğer paritelerle aynı saatte alınmamış
+        return (read(CROSSES[symbol]) / read("USD/JPY")).dropna()
+    if symbol == "HWM":  # eski Alcoa, 2016-11 öncesi AA kodunda; 18 Ekim satırı yeni AA'ya ait
+        old = read("AA")[:"2016-10-19"].drop(pd.Timestamp("2016-10-18"))
+        return splice(old, read("HWM"), read("SPY"))
+    if symbol in EVENTS:
+        return repair_event(read(symbol), read("SPY"), *EVENTS[symbol])
+    return read(symbol)
+
+
+def load(symbols, source=clean):
+    data = pd.concat({s: source(s) for s in symbols}, axis=1).sort_index().dropna()  # ortak günler
     return data.xs("open", axis=1, level=1), data.xs("close", axis=1, level=1)
 
 
@@ -144,7 +190,7 @@ def evaluate(title, opens, closes, market, short, target, cost, carry=None, mark
 
 def main():
     if "--fetch" in sys.argv:
-        fetch(FOREX + ("SPY",) + STOCKS + SECTORS)
+        fetch(FOREX + tuple(CROSSES.values()) + ("SPY", "AA") + STOCKS + SECTORS)
     o, c = load(FOREX)
     evaluate("Forex", o, c, None, True, 0.08, FOREX_COST, carry_table(o.index, FOREX), MARKUP)
     for title, symbols in (("ABD hisseleri", STOCKS), ("Sektör fonları", SECTORS)):
