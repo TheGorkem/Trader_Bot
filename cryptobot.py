@@ -1,5 +1,6 @@
 """Bosstify Telegram botu: fiyat ve al / sat / bekle sinyali gönderir, emir vermez."""
 import asyncio
+import datetime
 import functools
 import logging
 import os
@@ -7,6 +8,7 @@ from dataclasses import dataclass
 
 import httpx
 from dotenv import load_dotenv
+from telegram.error import TelegramError
 from telegram.ext import ApplicationBuilder, CommandHandler
 
 from market_data import (
@@ -17,16 +19,21 @@ from market_data import (
     fetch_price,
     normalize_symbol,
 )
+from paper import paper_report
 from signals import moving_average_signal
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SYMBOLS = ("BTCUSDT", "BNBUSDT", "ETHUSDT", "DOGEUSDT", "SOLUSDT")
+PAPER_JOB = "paper"
+PAPER_TIME = datetime.time(0, 10, tzinfo=datetime.timezone.utc)  # günlük mum 00:00'da kapanır
+PAPER_RETRY_SECONDS = 1800
 TRENDS = {"up": "yukarı", "down": "aşağı", "flat": "yatay"}
 HELP = (
     "Merhaba 👋 Ben Bosstify.\n\n"
     "/analyze [coin] - al / sat / bekle sinyali\n"
     "/price [coin] - anlık fiyat\n"
+    "/deneme - parasız denemenin sinyalleri ve sonucu\n"
     "/startt - otomatik fiyat güncellemelerini başlatır\n"
     "/stop - otomatik güncellemeleri durdurur\n\n"
     "Coin yazmazsan belirlenmiş listeyi gönderirim. Örnek: /analyze btc"
@@ -156,6 +163,28 @@ def build_app(settings, http):
         lines = await describe(price_line, http, DEFAULT_SYMBOLS)
         await context.bot.send_message(chat_id=context.job.chat_id, text="\n".join(lines))
 
+    @allowed_only
+    async def deneme(update, context):
+        try:
+            text = await paper_report(http)
+        except MarketDataError as error:
+            logger.warning("Deneme verisi alınamadı: %s", error)
+            text = "Deneme verisi alınamadı ❌ Biraz sonra tekrar dene."
+        await update.effective_message.reply_text(text)
+
+    async def send_paper_report(context):
+        try:
+            text = await paper_report(http)
+        except MarketDataError as error:
+            logger.warning("Günlük deneme raporu ertelendi: %s", error)
+            context.job_queue.run_once(send_paper_report, PAPER_RETRY_SECONDS, name=PAPER_JOB)
+            return
+        for user_id in settings.allowed_user_ids:
+            try:
+                await context.bot.send_message(chat_id=user_id, text=text)
+            except TelegramError as error:
+                logger.warning("Günlük rapor %s kullanıcısına gönderilemedi: %s", user_id, error)
+
     def cancel_updates(context, chat_id):
         jobs = context.job_queue.get_jobs_by_name(str(chat_id))
         for job in jobs:
@@ -179,9 +208,10 @@ def build_app(settings, http):
             "Otomatik güncellemeler durduruldu." if stopped
             else "Şu an çalışan bir otomatik güncelleme yok.")
 
-    for name, command in {"start": start, "analyze": analyze, "price": price,
+    for name, command in {"start": start, "analyze": analyze, "price": price, "deneme": deneme,
                           "startt": startt, "stop": stop}.items():
         app.add_handler(CommandHandler(name, command))
+    app.job_queue.run_daily(send_paper_report, PAPER_TIME, name=PAPER_JOB)
     return app
 
 
