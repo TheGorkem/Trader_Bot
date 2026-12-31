@@ -22,3 +22,6 @@ KURULUM
 
 TEST
 pip install -r requirements-dev.txt && pytest
+
+STRATEJİ SINAMA
+python compare_strategies.py stratejileri 2021'den bu yana gerçek Binance fiyatlarıyla, komisyon dahil karşılaştırır.
