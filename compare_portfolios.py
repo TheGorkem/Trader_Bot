@@ -18,14 +18,11 @@ import numpy as np
 import pandas as pd
 
 from portfolio import (
-    YEAR, ensemble_weights, filtered_breakout_weights, momentum_weights, run_portfolio,
-    volatility_trend_weights,
+    SYMBOLS, YEAR, ensemble_weights, filtered_breakout_weights, hold, momentum_weights,
+    run_portfolio, volatility_trend_weights,
 )
 
 BASE_URL = "https://data-api.binance.vision"
-SYMBOLS = tuple(f"{c}USDT" for c in (
-    "BTC", "ETH", "BNB", "XRP", "ADA", "LTC", "NEO", "EOS", "IOTA", "QTUM", "TRX", "XLM",
-    "ETC", "LINK", "DOGE", "SOL", "AVAX", "DOT"))
 END = pd.Timestamp("2026-12-31", tz="UTC")
 PERIODS = {"2018-20": ("2018-07-01", "2020-12-31"), "2021-24": ("2021-01-01", "2024-12-31"),
            "2025-26": ("2025-01-01", "2026-12-30")}
@@ -65,14 +62,6 @@ async def download_all():
 
 def sharpe(returns):
     return returns.mean() / returns.std() * YEAR ** 0.5
-
-
-def hold(opens, closes, cost):
-    """Dönem başında listede olan coinlere eşit böler ve dönem sonuna kadar tutar."""
-    listed = opens.columns[opens.iloc[0].notna()]
-    equity = (closes[listed].ffill() / opens[listed].iloc[0]).mean(axis=1) * (1 - cost)
-    equity.iloc[-1] *= 1 - cost
-    return equity / equity.shift(1).fillna(1) - 1
 
 
 def summarize(returns, turnover):

@@ -48,7 +48,8 @@ class Chat:
         await handler.callback(self.update, self.context)
 
     def jobs(self):
-        return [j for j in self.app.job_queue.jobs() if not j.removed]
+        return [j for j in self.app.job_queue.jobs()
+                if not j.removed and j.name != cryptobot.PAPER_JOB]
 
 
 def prices(request):
@@ -202,3 +203,57 @@ async def test_stop_when_nothing_is_running():
     chat = Chat(prices)
     await chat.send("stop")
     assert "çalışan" in chat.sent[0]
+
+
+async def test_paper_report_command(monkeypatch):
+    async def report(http):
+        return "sanal portföy"
+
+    monkeypatch.setattr(cryptobot, "paper_report", report)
+    chat = Chat(prices)
+    await chat.send("deneme")
+    assert chat.sent == ["sanal portföy"]
+
+
+async def test_strangers_cannot_see_the_paper_report():
+    chat = Chat(prices, user_id=99)
+    await chat.send("deneme")
+    assert chat.requested == []
+    assert "iznin yok" in chat.sent[0]
+
+
+async def test_paper_report_command_says_when_data_is_missing():
+    chat = Chat(lambda r: httpx.Response(500))
+    await chat.send("deneme")
+    assert "alınamadı" in chat.sent[0]
+
+
+def paper_job(chat):
+    return chat.app.job_queue.get_jobs_by_name(cryptobot.PAPER_JOB)
+
+
+async def test_daily_paper_report_goes_to_every_allowed_user(monkeypatch):
+    async def report(http):
+        return "günlük"
+
+    monkeypatch.setattr(cryptobot, "paper_report", report)
+    chat = Chat(prices, allowed=(1, 2))
+    received = []
+
+    async def send_message(chat_id, text):
+        if chat_id == 1:
+            raise cryptobot.TelegramError("bota hiç yazmamış")
+        received.append((chat_id, text))
+
+    chat.context.bot = SimpleNamespace(send_message=send_message)
+    chat.context.job = paper_job(chat)[0]
+    await chat.context.job.callback(chat.context)
+    assert received == [(2, "günlük")]
+
+
+async def test_daily_paper_report_is_retried_when_data_is_missing():
+    chat = Chat(lambda r: httpx.Response(500))
+    chat.context.job = paper_job(chat)[0]
+    await chat.context.job.callback(chat.context)
+    assert chat.sent == []
+    assert len(paper_job(chat)) == 2

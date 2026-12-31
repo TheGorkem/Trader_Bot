@@ -7,6 +7,9 @@ import numpy as np
 import pandas as pd
 
 YEAR = 365
+SYMBOLS = tuple(f"{c}USDT" for c in (
+    "BTC", "ETH", "BNB", "XRP", "ADA", "LTC", "NEO", "EOS", "IOTA", "QTUM", "TRX", "XLM",
+    "ETC", "LINK", "DOGE", "SOL", "AVAX", "DOT"))
 
 
 def run_portfolio(opens, closes, targets, cost):
@@ -28,6 +31,14 @@ def run_portfolio(opens, closes, targets, cost):
         turnover += traded
     returns[-1] = (1 + returns[-1]) * (1 - cost * weights.sum()) - 1
     return pd.Series(returns, index=opens.index), turnover
+
+
+def hold(opens, closes, cost):
+    """Dönem başında listede olan coinlere eşit böler ve dönem sonuna kadar tutar."""
+    listed = opens.columns[opens.iloc[0].notna()]
+    equity = (closes[listed].ffill() / opens[listed].iloc[0]).mean(axis=1) * (1 - cost)
+    equity.iloc[-1] *= 1 - cost
+    return equity / equity.shift(1).fillna(1) - 1
 
 
 def _breakout(closes, entry_window, exit_window):

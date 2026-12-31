@@ -5,12 +5,18 @@ KOMUTLAR
 /start yazıldığında "Merhaba 👋" mesajını ve komut listesini atar.
 /analyze [coin] yazıldığında girilen coin için, coin yazılmazsa belirlenmiş coinler için analiz sonucunu atar (AL/SAT/BEKLE).
 /price [coin] yazıldığında girilen coinin, coin yazılmazsa belirlenmiş coinlerin anlık fiyatını gösterir.
+/deneme yazıldığında parasız denemenin güncel sinyallerini ve sanal portföyün sonucunu gösterir. Aynı rapor her gün 03:10'da (Türkiye) kendiliğinden gelir.
 /startt yazıldığında belirlenmiş aralıklarla otomatik fiyat güncellemelerini başlatır. Bot yeniden başlarsa tekrar yazmak gerekir.
 /stop yazıldığında otomatik fiyat güncellemelerini durdurur.
 
 SİNYAL
 1 saatlik kapanmış mumlarda 5'lik ortalama 20'lik ortalamayı yukarı keserse AL, aşağı keserse SAT.
 Yeni bir kesişim yoksa BEKLE.
+
+PARASIZ DENEME
+Kırılım + BTC filtresi stratejisini 18 coinde, 1 Ocak 2027'den itibaren sanal 10.000 USDT ile izler.
+Günlük kapanış 20 günün en yükseğini aşarsa AL, 10 günün en düşüğünün altına inerse SAT. BTC 100 günlük ortalamasının altındaysa hepsi nakitte.
+Bu strateji geçmiş sınamada başarı ölçütünü geçemedi; gerçek parayla kullanma. Bot kapalı kalırsa mesaj gelmez ama sonuç eksilmez.
 
 KURULUM
 1. python3 -m venv .venv && source .venv/bin/activate
