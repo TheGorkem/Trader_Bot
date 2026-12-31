@@ -26,6 +26,15 @@ KURULUM
 5. python cryptobot.py
 6. Bota /start yaz, gelen ID'yi .env içindeki ALLOWED_USER_IDS satırına ekle ve botu yeniden başlat.
 
+SÜREKLİ VE ÜCRETSİZ ÇALIŞTIRMA (RAILWAY)
+Railway'in ücretsiz planı kart istemez ve ayda 5 dolarlık kullanım verir. Bot ölçümde yaklaşık 110 MB bellek kullandı, bu ayda yaklaşık 1 dolarlık kullanımdır.
+1. Bilgisayardaki botu Ctrl+C ile durdur. Aynı token'la iki bot birlikte çalışamaz.
+2. https://railway.com adresinde GitHub hesabınla giriş yap.
+3. New Project > GitHub repo yolundan Trader_Bot deposunu seç, sonra Deploy Now yerine Add variables düğmesine bas.
+4. TELEGRAM_BOT_TOKEN ve ALLOWED_USER_IDS değerlerini .env dosyandaki gibi ekle, sonra üstteki Deploy düğmesine bas.
+5. Telegram'da /price btc ve /deneme yazarak dene.
+Domain açmana gerek yok. main dalına giren her değişiklik kendiliğinden yayına alınır.
+
 TEST
 pip install -r requirements-dev.txt && pytest
 

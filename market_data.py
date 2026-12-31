@@ -5,7 +5,9 @@ import time
 import httpx
 import pandas as pd
 
-BASE_URL = "https://api.binance.com"
+# Yalnızca herkese açık piyasa verisi sunan resmi adres:
+# https://developers.binance.com/docs/binance-spot-api-docs/faqs/market_data_only
+BASE_URL = "https://data-api.binance.vision"
 QUOTES = ("USDT", "USDC", "FDUSD", "TRY", "EUR")
 INVALID_SYMBOL_CODE = -1121
 
