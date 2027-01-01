@@ -64,31 +64,3 @@ def news_score(tone, recent=3, usual=90):
     """Son günlerin tonu, son 90 güne göre kaç standart sapma iyi ya da kötü."""
     history = tone.rolling(usual)
     return (tone.rolling(recent).mean() - history.mean()) / history.std()
-
-
-MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
-          "Eylül", "Ekim", "Kasım", "Aralık")
-
-
-def news_text(score, headlines, updated):
-    if pd.isna(score):
-        tone = "hesaplanamadı"
-    elif score < -1:
-        tone = "🔴 her zamankinden olumsuz"
-    elif score > 1:
-        tone = "🟢 her zamankinden olumlu"
-    else:
-        tone = "⚪ her zamanki gibi"
-    local = updated.tz_convert("Europe/Istanbul")
-    lines = ["📰 Kripto haberleri", f"Son 3 günün haber tonu: {tone}", ""]
-    for headline in headlines:
-        lines += [f"{headline.title} ({headline.source})", headline.url, ""]
-    lines.append(f"Kaynak: GDELT, {local.day} {MONTHS[local.month - 1]} {local:%H:%M}")
-    return "\n".join(lines)
-
-
-async def news_report(client):
-    now = pd.Timestamp.now(tz="UTC")
-    tone = await fetch_tone(client, now - pd.Timedelta(days=100), now)
-    await asyncio.sleep(RETRY_SECONDS)
-    return news_text(news_score(tone).iloc[-1], await fetch_headlines(client), now)

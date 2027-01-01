@@ -19,7 +19,6 @@ from market_data import (
     fetch_price,
     normalize_symbol,
 )
-from news import news_report
 from paper import paper_report
 from signals import moving_average_signal
 
@@ -29,16 +28,12 @@ DEFAULT_SYMBOLS = ("BTCUSDT", "BNBUSDT", "ETHUSDT", "DOGEUSDT", "SOLUSDT")
 PAPER_JOB = "paper"
 PAPER_TIME = datetime.time(0, 10, tzinfo=datetime.timezone.utc)  # günlük mum 00:00'da kapanır
 PAPER_RETRY_SECONDS = 1800
-NEWS_JOB = "news"
-NEWS_REFRESH_SECONDS = 3600
-NEWS_RETRY_SECONDS = 300
 TRENDS = {"up": "yukarı", "down": "aşağı", "flat": "yatay"}
 MENU = (
     ("start", "karşılama mesajı ve komut listesi"),
     ("analyze", "al / sat / bekle sinyali, örnek: /analyze btc"),
     ("price", "anlık fiyat, örnek: /price btc"),
     ("deneme", "parasız denemenin sinyalleri ve sonucu"),
-    ("haber", "kripto haberlerinin tonu ve son başlıklar"),
     ("startt", "otomatik fiyat güncellemelerini başlatır"),
     ("stop", "otomatik güncellemeleri durdurur"),
 )
@@ -188,19 +183,6 @@ def build_app(settings, http):
             text = "Deneme verisi alınamadı ❌ Biraz sonra tekrar dene."
         await update.effective_message.reply_text(text)
 
-    news = {"text": "Haberler hazırlanıyor, birkaç dakika sonra tekrar yaz."}
-
-    async def refresh_news(context):
-        try:
-            news["text"] = await news_report(http)
-        except MarketDataError as error:
-            logger.warning("%s", error)
-            context.job_queue.run_once(refresh_news, NEWS_RETRY_SECONDS, name=NEWS_JOB)
-
-    @allowed_only
-    async def haber(update, context):
-        await update.effective_message.reply_text(news["text"])
-
     async def send_paper_report(context):
         try:
             text = await paper_report(http)
@@ -237,11 +219,10 @@ def build_app(settings, http):
             "Otomatik güncellemeler durduruldu." if stopped
             else "Şu an çalışan bir otomatik güncelleme yok.")
 
-    for name, command in {"start": start, "analyze": analyze, "price": price, "deneme": deneme, "haber": haber,
+    for name, command in {"start": start, "analyze": analyze, "price": price, "deneme": deneme,
                           "startt": startt, "stop": stop}.items():
         app.add_handler(CommandHandler(name, command))
     app.job_queue.run_daily(send_paper_report, PAPER_TIME, name=PAPER_JOB)
-    app.job_queue.run_repeating(refresh_news, NEWS_REFRESH_SECONDS, first=1, name=NEWS_JOB)
     return app
 
 

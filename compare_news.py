@@ -36,9 +36,14 @@ def news_strategies(closes, score):
     }
 
 
-async def download_tone():
+async def download_tone(first_year=2017, last_year=2026):
+    parts = []
     async with httpx.AsyncClient() as client:
-        return await fetch_tone(client, pd.Timestamp("2017-01-01"), pd.Timestamp("2026-12-30 23:59:59"))
+        for year in range(first_year, last_year + 1):
+            parts.append(await fetch_tone(
+                client, pd.Timestamp(f"{year}-01-01"), pd.Timestamp(f"{year}-12-31 23:59:59")))
+            await asyncio.sleep(6)
+    return pd.concat(parts)
 
 
 def report(opens, closes, tone):
