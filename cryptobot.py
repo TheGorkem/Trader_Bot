@@ -20,19 +20,21 @@ from market_data import (
     normalize_symbol,
 )
 from paper import paper_report
+from quotes import MissingKeyError, Quotes, RateLimitError, forex_pair
 from signals import moving_average_signal
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SYMBOLS = ("BTCUSDT", "BNBUSDT", "ETHUSDT", "DOGEUSDT", "SOLUSDT")
+DEFAULT_MARKETS = ("EUR/USD", "USD/TRY", "XAU/USD", "AAPL", "NVDA", "THYAO")
 PAPER_JOB = "paper"
 PAPER_TIME = datetime.time(0, 10, tzinfo=datetime.timezone.utc)  # günlük mum 00:00'da kapanır
 PAPER_RETRY_SECONDS = 1800
 TRENDS = {"up": "yukarı", "down": "aşağı", "flat": "yatay"}
 MENU = (
     ("start", "karşılama mesajı ve komut listesi"),
-    ("analyze", "al / sat / bekle sinyali, örnek: /analyze btc"),
-    ("price", "anlık fiyat, örnek: /price btc"),
+    ("analyze", "coin, forex ve hisse analizi, örnek: /analyze eurusd"),
+    ("price", "güncel fiyat, örnek: /price aapl"),
     ("deneme", "parasız denemenin sinyalleri ve sonucu"),
     ("startt", "otomatik fiyat güncellemelerini başlatır"),
     ("stop", "otomatik güncellemeleri durdurur"),
@@ -40,7 +42,8 @@ MENU = (
 HELP = (
     "Merhaba 👋 Ben Bosstify.\n\n"
     + "\n".join(f"/{name} - {text}" for name, text in MENU[1:])
-    + "\n\nCoin yazmazsan belirlenmiş listeyi gönderirim."
+    + "\n\nAdı yazmazsan belirlenmiş listeyi gönderirim. "
+    "Coin ile aynı adlı hisse için: /analyze hisse t"
 )
 
 
@@ -49,6 +52,7 @@ class Settings:
     token: str
     allowed_user_ids: frozenset
     update_interval_minutes: int
+    twelve_data_key: str = ""
 
 
 def load_settings(env):
@@ -66,7 +70,7 @@ def load_settings(env):
         interval = 0
     if interval < 1:
         raise SystemExit("UPDATE_INTERVAL_MINUTES en az 1 olan bir tam sayı olmalı.")
-    return Settings(token, ids, interval)
+    return Settings(token, ids, interval, env.get("TWELVE_DATA_API_KEY", "").strip())
 
 
 def configure_logging():
@@ -100,22 +104,44 @@ async def signal_text(http, symbol):
     )
 
 
-async def describe(describe_one, http, symbols):
+async def market_price_line(quotes, symbol):
+    quote = await quotes.candles(symbol)
+    return f"{quote.name}: {quote.price(quote.last)}"
+
+
+async def market_text(quotes, symbol):
+    """Forex ve hisse için eğilim. Al / sat kuralları sınamayı geçmediği için sinyal yok."""
+    quote = await quotes.candles(symbol)
+    signal = moving_average_signal(quote.candles)
+    if signal is None:
+        return f"{quote.name}: Yetersiz veri ❌"
+    candle = quote.candles.index[-1].tz_convert("Europe/Istanbul")
+    return (
+        f"📊 {quote.name} (1 saatlik)\n"
+        f"Eğilim: {TRENDS[signal.trend]}\n"
+        f"Son kapanış: {quote.price(signal.close)}\n"
+        f"Ortalama (5 / 20): {quote.price(signal.short_average)}"
+        f" / {quote.price(signal.long_average)}\n"
+        f"Son mum: {candle:%d.%m.%Y %H:%M}"
+    )
+
+
+async def describe(describe_one, source, symbols):
     """Her sembol için bir metin üretir; birinin hatası diğerlerini durdurmaz."""
     async def safe(symbol):
         try:
-            return await describe_one(http, symbol)
+            return await describe_one(source, symbol)
         except UnknownSymbolError:
-            return f"{symbol}: Binance'te bulunamadı ❌"
+            return f"{symbol}: Bulunamadı ❌"
+        except MissingKeyError:
+            return f"{symbol}: Forex ve hisse için TWELVE_DATA_API_KEY ayarlanmamış ❌"
+        except RateLimitError:
+            return f"{symbol}: İstek sınırı doldu, bir dakika sonra tekrar dene ⏳"
         except MarketDataError as error:
             logger.warning("%s verisi alınamadı: %s", symbol, error)
             return f"{symbol}: Veri alınamadı ❌"
 
     return await asyncio.gather(*(safe(symbol) for symbol in symbols))
-
-
-def requested_symbols(args):
-    return [normalize_symbol(args[0])] if args else DEFAULT_SYMBOLS
 
 
 def build_app(settings, http):
@@ -127,6 +153,8 @@ def build_app(settings, http):
             await app.bot.set_my_commands(MENU)
         except TelegramError as error:
             logger.warning("Telegram komut menüsü güncellenemedi: %s", error)
+
+    quotes = Quotes(http, settings.twelve_data_key)
 
     app = (ApplicationBuilder().token(settings.token)
            .post_init(publish_menu).post_shutdown(close_http).build())
@@ -152,23 +180,45 @@ def build_app(settings, http):
                 "Merhaba 👋 Bu bot şu an herkese açık değil.\n"
                 f"Telegram kullanıcı ID'n: {update.effective_user.id}")
 
-    async def reply_for_symbols(update, context, describe_one, separator):
+    async def describe_named(args, coin, market):
+        """Önce forex adına, sonra coinlere, en son hisselere bakar."""
+        if args[0].lower() == "hisse" and len(args) > 1:
+            return (await describe(market, quotes, [args[1].upper()]))[0]
+        pair = forex_pair(args[0])
+        if pair:
+            return (await describe(market, quotes, [pair]))[0]
         try:
-            symbols = requested_symbols(context.args)
+            symbol = normalize_symbol(args[0])
+            return await coin(http, symbol)
         except UnknownSymbolError:
-            await update.effective_message.reply_text(
-                "Bu coin adı geçerli değil. Örnek: btc ya da eth/btc")
-            return
-        await update.effective_message.reply_text(
-            separator.join(await describe(describe_one, http, symbols)))
+            if settings.twelve_data_key:
+                return (await describe(market, quotes, [args[0].upper()]))[0]
+            return (f"{args[0].upper()}: Coinler arasında bulunamadı ❌ "
+                    "Forex ve hisse için TWELVE_DATA_API_KEY ayarlanmamış.")
+        except MarketDataError as error:
+            logger.warning("%s verisi alınamadı: %s", symbol, error)
+            return f"{symbol}: Veri alınamadı ❌"
 
     @allowed_only
     async def analyze(update, context):
-        await reply_for_symbols(update, context, signal_text, "\n\n")
+        if context.args:
+            text = await describe_named(context.args, signal_text, market_text)
+        else:
+            parts = await describe(signal_text, http, DEFAULT_SYMBOLS)
+            if settings.twelve_data_key:
+                parts += await describe(market_text, quotes, DEFAULT_MARKETS)
+            else:
+                parts.append("Forex ve hisse için TWELVE_DATA_API_KEY ayarlanmamış.")
+            text = "\n\n".join(parts)
+        await update.effective_message.reply_text(text)
 
     @allowed_only
     async def price(update, context):
-        await reply_for_symbols(update, context, price_line, "\n")
+        if context.args:
+            text = await describe_named(context.args, price_line, market_price_line)
+        else:
+            text = "\n".join(await describe(price_line, http, DEFAULT_SYMBOLS))
+        await update.effective_message.reply_text(text)
 
     async def send_prices(context):
         lines = await describe(price_line, http, DEFAULT_SYMBOLS)

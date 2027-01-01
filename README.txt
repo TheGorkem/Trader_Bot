@@ -3,8 +3,10 @@ Sinyaller henüz geçmiş veride sınanmadı ve yatırım tavsiyesi değildir.
 
 KOMUTLAR
 /start yazıldığında "Merhaba 👋" mesajını ve komut listesini atar.
-/analyze [coin] yazıldığında girilen coin için, coin yazılmazsa belirlenmiş coinler için analiz sonucunu atar (AL/SAT/BEKLE).
-/price [coin] yazıldığında girilen coinin, coin yazılmazsa belirlenmiş coinlerin anlık fiyatını gösterir.
+/analyze [ad] yazıldığında coin, forex ya da hisse analizi atar. Örnek: /analyze btc, /analyze eurusd, /analyze altın, /analyze aapl, /analyze thyao
+  Coinlerde AL/SAT/BEKLE sinyali, forex ve hissede yalnızca eğilim gösterir. Forex ve hissede al/sat kuralları geçmiş sınamayı geçemedi.
+  Ad yazılmazsa belirlenmiş coinleri, forex çiftlerini ve hisseleri gösterir. Coin ile aynı adlı hisse için: /analyze hisse t
+/price [ad] yazıldığında coin, forex ya da hisse fiyatını, ad yazılmazsa belirlenmiş coinlerin fiyatını gösterir.
 /deneme yazıldığında parasız denemenin güncel sinyallerini ve sanal portföyün sonucunu gösterir. Aynı rapor her gün 03:10'da (Türkiye) kendiliğinden gelir.
 /startt yazıldığında belirlenmiş aralıklarla otomatik fiyat güncellemelerini başlatır. Bot yeniden başlarsa tekrar yazmak gerekir.
 /stop yazıldığında otomatik fiyat güncellemelerini durdurur.
@@ -12,6 +14,10 @@ KOMUTLAR
 SİNYAL
 1 saatlik kapanmış mumlarda 5'lik ortalama 20'lik ortalamayı yukarı keserse AL, aşağı keserse SAT.
 Yeni bir kesişim yoksa BEKLE.
+
+FOREX VE HİSSE VERİSİ
+https://twelvedata.com adresinden ücretsiz bir anahtar alıp TWELVE_DATA_API_KEY olarak ekle. Ücretsiz plan dakikada 8, günde 800 istek verir; bot aynı sembolü 10 dakika önbellekte tutar.
+Ücretsiz plan yalnızca kişisel kullanım içindir. Bot başkalarına açılırsa ücretli lisans gerekir.
 
 PARASIZ DENEME
 Kırılım + BTC filtresi stratejisini 18 coinde, 1 Ocak 2027'den itibaren sanal 10.000 USDT ile izler.
