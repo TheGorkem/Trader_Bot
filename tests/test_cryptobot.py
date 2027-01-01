@@ -14,7 +14,7 @@ TOKEN = "123:test"
 class Chat:
     """Bir Telegram sohbetinin yerine geçer ve gönderilen mesajları tutar."""
 
-    def __init__(self, handler, allowed=(1,), user_id=1):
+    def __init__(self, handler, allowed=(1,), user_id=1, key=""):
         self.sent = []
         self.requested = []
 
@@ -24,7 +24,7 @@ class Chat:
 
         self.http = httpx.AsyncClient(
             transport=httpx.MockTransport(record), base_url="https://example.test")
-        settings = Settings(TOKEN, frozenset(allowed), 60)
+        settings = Settings(TOKEN, frozenset(allowed), 60, key)
         self.app = build_app(settings, self.http)
 
         async def reply_text(text):
@@ -72,8 +72,8 @@ def test_settings_need_a_token():
 
 def test_settings_are_read_from_the_environment():
     settings = load_settings({"TELEGRAM_BOT_TOKEN": TOKEN, "ALLOWED_USER_IDS": "1, 22",
-                              "UPDATE_INTERVAL_MINUTES": "15"})
-    assert settings == Settings(TOKEN, frozenset({1, 22}), 15)
+                              "UPDATE_INTERVAL_MINUTES": "15", "TWELVE_DATA_API_KEY": " k "})
+    assert settings == Settings(TOKEN, frozenset({1, 22}), 15, "k")
 
 
 def test_nobody_is_allowed_by_default():
@@ -281,3 +281,90 @@ async def test_telegram_menu_lists_every_command():
 async def test_bot_still_starts_when_the_menu_cannot_be_updated():
     chat = Chat(prices)
     await chat.app.post_init(SimpleNamespace(bot=MenuBot(cryptobot.TelegramError("ağ yok"))))
+
+
+def every_market(request):
+    """Binance yalnızca coinleri, Twelve Data forex ve hisseleri tanır."""
+    if request.url.host == "api.twelvedata.com":
+        symbol = request.url.params["symbol"]
+        if symbol == "NOPE":
+            return httpx.Response(404, json={"code": 404, "status": "error"})
+        values = [{"datetime": f"2026-12-{1 + i // 24:02d} {i % 24:02d}:00:00", "open": "1", "high": "1",
+                   "low": "1", "close": str(100 + i)} for i in reversed(range(60))]
+        return httpx.Response(200, json={
+            "meta": {"symbol": symbol, "currency": "USD", "exchange": "NASDAQ"}, "values": values})
+    if request.url.params["symbol"] in ("AAPLUSDT", "NOPEUSDT"):
+        return httpx.Response(400, json={"code": -1121, "msg": "Invalid symbol."})
+    return rising(request)
+
+
+async def test_analyze_forex():
+    chat = Chat(every_market, key="k")
+    await chat.send("analyze", "eurusd")
+    assert chat.requested == ["EUR/USD"]
+    assert "EUR/USD" in chat.sent[0]
+    assert "Eğilim: yukarı" in chat.sent[0]
+
+
+async def test_analyze_falls_back_to_stocks_when_there_is_no_such_coin():
+    chat = Chat(every_market, key="k")
+    await chat.send("analyze", "aapl")
+    assert chat.requested == ["AAPLUSDT", "AAPL"]
+    assert "AAPL (NASDAQ)" in chat.sent[0]
+
+
+async def test_forex_and_stocks_show_the_trend_but_no_buy_or_sell():
+    chat = Chat(every_market, key="k")
+    await chat.send("analyze", "aapl")
+    assert "Sinyal" not in chat.sent[0]
+    assert "AL" not in chat.sent[0].replace("AAPL", "")
+
+
+async def test_hisse_keyword_skips_the_coin_with_the_same_name():
+    chat = Chat(every_market, key="k")
+    await chat.send("analyze", "hisse", "sol")
+    assert chat.requested == ["SOL"]
+
+
+async def test_analyze_unknown_everywhere():
+    chat = Chat(every_market, key="k")
+    await chat.send("analyze", "nope")
+    assert "Bulunamadı" in chat.sent[0]
+
+
+async def test_analyze_without_a_symbol_covers_every_market():
+    chat = Chat(every_market, key="k")
+    await chat.send("analyze")
+    wanted = {*cryptobot.DEFAULT_SYMBOLS, *cryptobot.DEFAULT_MARKETS}
+    assert set(chat.requested) == wanted
+    assert len(cryptobot.DEFAULT_MARKETS) <= 8  # ücretsiz planın dakikalık sınırı
+
+
+async def test_forex_without_a_key_explains_what_is_missing():
+    chat = Chat(every_market)
+    await chat.send("analyze", "eurusd")
+    assert "TWELVE_DATA_API_KEY" in chat.sent[0]
+
+
+async def test_analyze_without_a_symbol_or_key_still_shows_coins():
+    chat = Chat(every_market)
+    await chat.send("analyze")
+    assert set(chat.requested) == set(cryptobot.DEFAULT_SYMBOLS)
+    assert chat.sent[0].count("TWELVE_DATA_API_KEY") == 1
+
+
+async def test_price_of_a_stock():
+    chat = Chat(every_market, key="k")
+    await chat.send("price", "aapl")
+    assert "AAPL (NASDAQ): 159.00 USD" in chat.sent[0]
+
+
+async def test_forex_prices_show_four_decimals():
+    def handler(request):
+        return httpx.Response(200, json={"meta": {}, "values": [
+            {"datetime": "2026-12-01 00:00:00", "close": "1.05512"}]})
+
+    chat = Chat(handler, key="k")
+    await chat.send("price", "eurusd")
+    await chat.send("price", "altın")
+    assert chat.sent == ["EUR/USD: 1.0551", "XAU/USD: 1.06"]
